@@ -1,6 +1,7 @@
-package br.andrew.sap.services.uzzipay
+package br.andrew.uzzipix.service
 
-import br.andrew.sap.infrastructure.configurations.uzzipay.UzziPayEnvrioment
+import br.andrew.uzzipix.configurations.UzziPayEnvrioment
+import br.andrew.uzzipix.model.ContaUzziPayPix
 import com.fasterxml.jackson.annotation.JsonProperty
 import org.springframework.http.MediaType
 import org.springframework.http.RequestEntity
@@ -15,33 +16,31 @@ class UzziPayAuthService(
     private val restTemplate: RestTemplate,
     private val envrioment: UzziPayEnvrioment
 ) {
-    private var token: String? = null
-    private var expiresAt: Instant? = null
+    private val tokensByCnpj = mutableMapOf<String, CachedToken>()
 
-    fun getToken(): String {
-        if (token == null || isExpired()) {
-            refreshToken()
+    @Synchronized
+    fun getToken(conta: ContaUzziPayPix): String {
+        val cachedToken = tokensByCnpj[conta.cnpj]
+        if (cachedToken == null || isExpired(cachedToken)) {
+            refreshToken(conta)
         }
-        return token!!
+        return tokensByCnpj[conta.cnpj]?.token
+            ?: throw Exception("Nao foi possivel obter token da UzziPay para o CNPJ ${conta.cnpj}")
     }
 
-    private fun isExpired(): Boolean {
-        val expiration = expiresAt ?: return false
+    private fun isExpired(cachedToken: CachedToken): Boolean {
+        val expiration = cachedToken.expiresAt ?: return false
         return Instant.now().isAfter(expiration.minusSeconds(30))
     }
 
-    private fun refreshToken() {
+    private fun refreshToken(conta: ContaUzziPayPix) {
         val form = LinkedMultiValueMap<String, String>()
         val grantType = envrioment.authGrantType?.takeIf { it.isNotBlank() }
             ?: throw Exception("uzzipay.authGrantType nao configurado")
         form.add("grant_type", grantType)
 
-        envrioment.authClientId?.takeIf { it.isNotBlank() }?.let { form.add("client_id", it) }
-        envrioment.authClientSecret?.takeIf { it.isNotBlank() }?.let { form.add("client_secret", it) }
-        if (grantType == "password") {
-            envrioment.authUsername?.takeIf { it.isNotBlank() }?.let { form.add("username", it) }
-            envrioment.authPassword?.takeIf { it.isNotBlank() }?.let { form.add("password", it) }
-        }
+        form.add("client_id", conta.requireClientId())
+        form.add("client_secret", conta.requireClientSecret())
         envrioment.authScope?.takeIf { it.isNotBlank() }?.let { form.add("scope", it) }
 
         val request = RequestEntity
@@ -51,10 +50,17 @@ class UzziPayAuthService(
 
         val response = restTemplate.exchange(request, UzziPayTokenResponse::class.java).body
             ?: throw Exception("Nao foi possivel obter token da UzziPay")
-        token = response.tokenValue()
-        expiresAt = response.expiresIn?.let { Instant.ofEpochMilli(Date().time + (it * 1000)) }
+        tokensByCnpj[conta.cnpj] = CachedToken(
+            token = response.tokenValue(),
+            expiresAt = response.expiresIn?.let { Instant.ofEpochMilli(Date().time + (it * 1000)) }
+        )
     }
 }
+
+data class CachedToken(
+    val token: String,
+    val expiresAt: Instant? = null
+)
 
 data class UzziPayTokenResponse(
     @JsonProperty("access_token") val accessToken: String? = null,

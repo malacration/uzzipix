@@ -1,11 +1,10 @@
-package br.andrew.sap.services.uzzipay
+package br.andrew.uzzipix.service
 
-import br.andrew.sap.infrastructure.configurations.uzzipay.UzziPayEnvrioment
-import br.andrew.sap.model.uzzipay.DataRetonroPixQrCode
-import br.andrew.sap.model.uzzipay.RequestPixDueDate
+import br.andrew.uzzipix.configurations.UzziPayEnvrioment
+import br.andrew.uzzipix.model.DataRetonroPixQrCode
+import br.andrew.uzzipix.model.RequestPix
 import org.springframework.http.RequestEntity
 import org.springframework.stereotype.Service
-import org.springframework.web.client.HttpServerErrorException
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestTemplate
 import javax.crypto.Mac
@@ -16,20 +15,18 @@ class DynamicPixQrCodeService(val restTemplate: RestTemplate,
                               val envrioment: UzziPayEnvrioment,
                               val authService: UzziPayAuthService) {
 
-    fun url() : String {
-        return envrioment.host+"/gateway"+path()
-    }
-    fun path(): String {
-        return "/v1/qr-codes/dynamic/due-date"
+    fun url(path: String) : String {
+        return envrioment.host + "/gateway" + path
     }
 
-    fun genereateFor(requestQrCode: RequestPixDueDate): DataRetonroPixQrCode {
+    fun genereateFor(requestQrCode: RequestPix): DataRetonroPixQrCode {
         val conta = requestQrCode.getContaSelecioanda(envrioment.contas)
-        val toSign = "post:${path()}?${requestQrCode.externalIdentifier},${requestQrCode.getAmount()}"
-        val hash = getHash(conta.privateKey,toSign)
+        val path = requestQrCode.chargeType.path
+        val toSign = "post:${path}?${requestQrCode.externalIdentifier},${requestQrCode.getAmount()}"
+        val hash = getHash(conta.requirePrivateKey(),toSign)
         val request = RequestEntity
-            .post(url())
-            .header("Authorization","Bearer ${authService.getToken()}")
+            .post(url(path))
+            .header("Authorization","Bearer ${authService.getToken(conta)}")
             .header("Transaction-hash",hash)
             .body(requestQrCode)
         try {
