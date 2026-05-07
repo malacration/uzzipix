@@ -1,0 +1,9 @@
+.git
+.github
+.gradle
+.idea
+build
+out
+HELP.md
+src/main/resources/application.properties
+src/main/resources/application-*.properties

@@ -6,12 +6,12 @@ plugins {
 }
 
 group = "br.andrew"
-version = "0.0.1-SNAPSHOT"
+version = findProperty("projectVersion")?.toString() ?: "0.0.1-SNAPSHOT"
 description = "Projeto para gerar pix para varias contas no banco uzzipay"
 
 java {
 	toolchain {
-		languageVersion = JavaLanguageVersion.of(25)
+		languageVersion = JavaLanguageVersion.of(21)
 	}
 }
 
