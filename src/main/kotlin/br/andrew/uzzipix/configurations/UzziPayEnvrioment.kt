@@ -14,7 +14,6 @@ class UzziPayEnvrioment {
     }
 
     lateinit var host : String
-    lateinit var consultaHost : String
     var authUrl: String? = null
     var authHost: String? = null
     var authPath: String? = null
