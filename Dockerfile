@@ -1,4 +1,4 @@
-FROM eclipse-temurin:21-jdk AS build
+FROM eclipse-temurin:25-jdk AS build
 
 WORKDIR /workspace/app
 
@@ -11,9 +11,10 @@ COPY src ./src
 
 RUN ./gradlew --no-daemon bootJar
 RUN find build/libs -name '*-plain.jar' -delete
-RUN java -Djarmode=layertools -jar build/libs/*.jar extract --destination build/extracted
+# Spring Boot 4 removeu o jarmode layertools; o equivalente e "tools extract --layers --launcher".
+RUN java -Djarmode=tools -jar build/libs/*.jar extract --layers --launcher --destination build/extracted
 
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 
 WORKDIR /app
 
