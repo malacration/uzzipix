@@ -21,6 +21,8 @@ dependencyCheck {
 	failOnError = true
 	formats = listOf("HTML", "JSON")
 	System.getenv("NVD_API_KEY")?.takeIf { it.isNotBlank() }?.let { nvd.apiKey = it }
+	// CI runs dependencyCheckUpdate as its own step, then analyzes with -PnvdAutoUpdate=false.
+	findProperty("nvdAutoUpdate")?.toString()?.toBooleanStrictOrNull()?.let { autoUpdate = it }
 }
 
 repositories {
