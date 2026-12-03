@@ -71,6 +71,7 @@ jobs:
 
       # Scans every commit of the PR (or push) range, including merged side branches, and diffs
       # merge commits against each parent (-m) so secrets added while resolving a merge are caught.
+      # --text forces textual patches even for files marked binary/-diff in .gitattributes.
       # Fails the job on any finding; prints only rule/file/line/commit (secret values are redacted
       # and the JSON report is never uploaded).
       - name: Scan commits for secrets
@@ -98,7 +99,7 @@ jobs:
           report="$RUNNER_TEMP/gitleaks-git.json"
           rc=0
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact --exit-code 1 --ignore-gitleaks-allow \
-            --log-opts="-m --full-history ${range}" \
+            --log-opts="-m --full-history --text ${range}" \
             --report-format json --report-path "$report" . || rc=$?
           if [ -s "$report" ]; then
             jq -r '.[] | "::error file=\(.File),line=\(.StartLine)::Gitleaks rule \(.RuleID) in commit \(.Commit[0:12])"' "$report"
