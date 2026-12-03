@@ -41,7 +41,65 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Fails the job when a secret is found (gitleaks exit code 1).
       - name: Scan secrets with Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-scan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6.1.0
+        with:
+          distribution: 'temurin'
+          java-version: '25'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6.4.1
+
+      - name: Compute NVD cache week
+        id: nvd-week
+        run: echo "week=$(date -u +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      # Split restore/save: the combined actions/cache only saves on job success, and this job
+      # fails whenever a CVSS >= 7 finding exists, which would force a full NVD download every run.
+      - name: Restore dependency-check NVD data
+        id: nvd-cache
+        uses: actions/cache/restore@v6.1.0
+        with:
+          path: ~/.gradle/dependency-check-data
+          key: dependency-check-nvd-${{ steps.nvd-week.outputs.week }}
+          restore-keys: |
+            dependency-check-nvd-
+
+      - name: Check dependencies for vulnerabilities
+        id: dependency_check
+        run: |
+          if [ -z "$NVD_API_KEY" ]; then unset NVD_API_KEY; fi
+          chmod +x gradlew
+          ./gradlew dependencyCheckAnalyze
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+
+      # Save even when the gate fails on findings; skip on cache hit (same weekly key is immutable).
+      - name: Save dependency-check NVD data
+        if: ${{ always() && steps.nvd-cache.outputs.cache-hit != 'true' && steps.dependency_check.outcome != 'skipped' }}
+        uses: actions/cache/save@v6.1.0
+        with:
+          path: ~/.gradle/dependency-check-data
+          key: dependency-check-nvd-${{ steps.nvd-week.outputs.week }}
+
+      - name: Upload dependency vulnerability report
+        if: ${{ always() && steps.dependency_check.outcome != 'skipped' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-check-report
+          path: build/reports/dependency-check-report.*
+          if-no-files-found: warn
+          retention-days: 50
