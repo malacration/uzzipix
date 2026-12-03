@@ -40,10 +40,17 @@ jobs:
       GITLEAKS_VERSION: 8.30.1
       # sha256 of gitleaks_8.30.1_linux_x64.tar.gz, from the release's gitleaks_8.30.1_checksums.txt
       GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      # Default rules only. This env takes precedence over a .gitleaks.toml in the repo, so a PR
+      # cannot allowlist its own leak; changing the rules requires changing this workflow.
+      GITLEAKS_CONFIG_TOML: |
+        title = "gitleaks default rules"
+        [extend]
+        useDefault = true
     steps:
       - uses: actions/checkout@v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Gitleaks (checksum-verified)
         run: |
@@ -55,11 +62,17 @@ jobs:
           tar -xzf "$tarball" gitleaks
           ./gitleaks version
 
+      # gitleaks always reads <source>/.gitleaksignore (neither GITLEAKS_CONFIG_TOML nor
+      # --gitleaks-ignore-path disables it), so delete it from this throwaway checkout. The git scan
+      # reads commits from the object database, so history is still scanned in full.
+      - name: Disable in-repo Gitleaks allowlists
+        run: rm -f .gitleaksignore .gitleaks.toml
+
       # Scans every commit of the PR (or push) range, including merged side branches, and diffs
       # merge commits against each parent (-m) so secrets added while resolving a merge are caught.
       # Fails the job on any finding; prints only rule/file/line/commit (secret values are redacted
       # and the JSON report is never uploaded).
-      - name: Scan secrets with Gitleaks
+      - name: Scan commits for secrets
         env:
           EVENT_NAME: ${{ github.event_name }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -79,15 +92,29 @@ jobs:
           fi
           echo "Scanning git log range: ${range}"
           if git diff --name-only "${range%%..*}" "${range##*..}" -- .gitleaks.toml .gitleaksignore 2>/dev/null | grep -q .; then
-            echo "::warning::This change modifies the Gitleaks allowlist (.gitleaks.toml/.gitleaksignore); review it."
+            echo "::warning::This change modifies the Gitleaks allowlist (.gitleaks.toml/.gitleaksignore); it is ignored by this scan, review it."
           fi
-          report="$RUNNER_TEMP/gitleaks-report.json"
+          report="$RUNNER_TEMP/gitleaks-git.json"
           rc=0
           "$RUNNER_TEMP/gitleaks" git --no-banner --redact --exit-code 1 \
-            --log-opts="-m ${range}" \
+            --log-opts="-m --full-history ${range}" \
             --report-format json --report-path "$report" . || rc=$?
           if [ -s "$report" ]; then
             jq -r '.[] | "::error file=\(.File),line=\(.StartLine)::Gitleaks rule \(.RuleID) in commit \(.Commit[0:12])"' "$report"
+          fi
+          rm -f "$report"
+          exit "$rc"
+
+      # Defense in depth: also scan the checked-out tree (PR merge result / pushed commit).
+      - name: Scan working tree for secrets
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/gitleaks-dir.json"
+          rc=0
+          "$RUNNER_TEMP/gitleaks" dir --no-banner --redact --exit-code 1 \
+            --report-format json --report-path "$report" . || rc=$?
+          if [ -s "$report" ]; then
+            jq -r '.[] | "::error file=\(.File),line=\(.StartLine)::Gitleaks rule \(.RuleID) in working tree"' "$report"
           fi
           rm -f "$report"
           exit "$rc"
