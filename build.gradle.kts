@@ -1,8 +1,11 @@
+import org.jetbrains.kotlin.gradle.plugin.getKotlinPluginVersion
+
 plugins {
 	kotlin("jvm") version "2.4.21"
 	kotlin("plugin.spring") version "2.4.21"
 	id("org.springframework.boot") version "4.1.2"
 	id("io.spring.dependency-management") version "1.1.7"
+	id("org.owasp.dependencycheck") version "12.2.2"
 }
 
 group = "br.andrew"
@@ -13,6 +16,15 @@ java {
 	toolchain {
 		languageVersion = JavaLanguageVersion.of(25)
 	}
+}
+
+dependencyCheck {
+	failBuildOnCVSS = 7.0f
+	failOnError = true
+	formats = listOf("HTML", "JSON")
+	System.getenv("NVD_API_KEY")?.takeIf { it.isNotBlank() }?.let { nvd.apiKey = it }
+	// CI runs dependencyCheckUpdate as its own step, then analyzes with -PnvdAutoUpdate=false.
+	findProperty("nvdAutoUpdate")?.toString()?.toBooleanStrictOrNull()?.let { autoUpdate = it }
 }
 
 repositories {
@@ -31,6 +43,19 @@ dependencies {
 kotlin {
 	compilerOptions {
 		freeCompilerArgs.addAll("-Xjsr305=strict")
+	}
+}
+
+// The Kotlin plugin creates kotlinAbiValidationCompatClasspath (ABI validation, unused here) with
+// kotlin-build-tools-impl "strictly 2.4.0", affected by CVE-2026-53914 (fixed in 2.4.20). It is not
+// packaged, but dependency-check scans it; align it with the project's Kotlin plugin version.
+configurations.matching { it.name == "kotlinAbiValidationCompatClasspath" }.configureEach {
+	resolutionStrategy.dependencySubstitution {
+		listOf("kotlin-build-tools-impl", "kotlin-build-tools-cri-impl", "kotlin-compiler-runner").forEach {
+			substitute(module("org.jetbrains.kotlin:$it"))
+				.using(module("org.jetbrains.kotlin:$it:${getKotlinPluginVersion()}"))
+				.because("CVE-2026-53914: build tools < 2.4.20")
+		}
 	}
 }
 
